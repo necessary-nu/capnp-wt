@@ -1,0 +1,43 @@
+[package]
+name = "capnp-wt"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Cross-platform (native + wasm32) Cap'n Proto RPC, bounded uni-streams, and datagrams over WebTransport."
+
+[dependencies]
+capnp = "0.25"
+capnp-rpc = "0.25"
+futures = "0.3"
+thiserror = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bytes = "1"
+capnp-futures = "0.25"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "io-util", "macros"] }
+tokio-util = { version = "0.7", features = ["io", "compat"] }
+wtransport = { git = "https://github.com/necessary-nu/wtransport", rev = "a0e1a9a050032b3dcf4c9d0058188267e94c4473", default-features = false, features = ["quinn", "aws-lc-rs", "self-signed"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+    "WritableStream",
+    "WritableStreamDefaultWriter",
+] }
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+todo = "deny"

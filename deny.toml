@@ -1,0 +1,64 @@
+# cargo-deny supply-chain configuration for capnp-wt.
+#
+# Enforces:
+# - single TLS crypto provider: aws-lc-rs only (ring banned)
+# - permissive licenses only (no copyleft)
+# - no sqlx* crates
+# - only crates.io and the pinned necessary-nu/wtransport git fork
+
+[advisories]
+version = 2
+unmaintained = "workspace"
+yanked = "warn"
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+private = { ignore = true }
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+deny = [
+    # Single TLS crypto provider: aws-lc-rs only.
+    # The one allowed metadata edge is quinn-proto's target-gated dependency on
+    # ring for wasm32-unknown-unknown (`cfg(all(target_family = "wasm",
+    # target_os = "unknown"))`), which this crate never compiles (wtransport is
+    # native-only). Optional ring features on all TLS/QUIC crates are denied below.
+    { crate = "ring", wrappers = ["quinn-proto"], reason = "crypto provider: capnp-wt uses aws-lc-rs only" },
+    # Disallow sqlx crates from entering the transport layer.
+    { crate = "sqlx", reason = "database layer forbidden in transport crate" },
+    { crate = "sqlx-core", reason = "database layer forbidden in transport crate" },
+    { crate = "sqlx-macros", reason = "database layer forbidden in transport crate" },
+    { crate = "sqlx-postgres", reason = "database layer forbidden in transport crate" },
+    { crate = "sqlx-sqlite", reason = "database layer forbidden in transport crate" },
+    { crate = "sqlx-mysql", reason = "database layer forbidden in transport crate" },
+]
+
+features = [
+    { crate = "rustls", deny = ["ring"] },
+    { crate = "rustls-webpki", deny = ["ring"] },
+    { crate = "wtransport", deny = ["ring"] },
+    { crate = "quinn", deny = ["ring", "rustls", "rustls-ring"] },
+    { crate = "quinn-proto", deny = ["ring", "rustls", "rustls-ring"] },
+    { crate = "rcgen", deny = ["ring"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/necessary-nu/wtransport",
+]
