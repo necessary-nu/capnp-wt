@@ -3,7 +3,12 @@ name = "capnp-wt"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Cross-platform (native + wasm32) Cap'n Proto RPC, bounded uni-streams, and datagrams over WebTransport."
+description = "Cross-platform (native + wasm32) Cap'n Proto RPC, bounded uni-streams, and datagrams over WebTransport, and natively over iroh."
+
+[features]
+default = []
+# Native-only iroh backend: QUIC addressed by Ed25519 public key, with relays.
+iroh = ["dep:iroh", "dep:noq-proto"]
 
 [dependencies]
 capnp = "0.25"
@@ -18,6 +23,10 @@ rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", 
 tokio = { version = "1", features = ["rt", "sync", "time", "io-util", "macros"] }
 tokio-util = { version = "0.7", features = ["io", "compat"] }
 wtransport = { git = "https://github.com/necessary-nu/wtransport", rev = "a0e1a9a050032b3dcf4c9d0058188267e94c4473", default-features = false, features = ["quinn", "aws-lc-rs", "self-signed"] }
+iroh = { version = "1.6", default-features = false, features = ["tls-aws-lc-rs"], optional = true }
+# iroh's QUIC stack, named only to read the negotiated key exchange group out
+# of its handshake data; must stay the version iroh uses.
+noq-proto = { version = "1.6", default-features = false, features = ["rustls"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

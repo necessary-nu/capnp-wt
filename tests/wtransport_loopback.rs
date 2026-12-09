@@ -10,17 +10,15 @@
 //!    `capnp_rpc::twoparty::VatNetwork` (the network `wasm32` clients use).
 //! 4. `spawn_server_on` <-> `spawn_client_on` over `tokio::io::duplex` with
 //!    `AnswerBounds` and `PeerBudget`.
+//! 5. The backend-neutral checks in `common`, run through
+//!    `capnp_wt::transport` over `wtransport` connections.
 
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::rc::Rc;
 use std::time::Duration;
 
-use capnp::any_pointer;
-use capnp::capability::{
-    Client, DispatchCallResult, FromClientHook, FromServer, Params, Promise, Results, Server,
-};
-use capnp::private::capability::ClientHook;
+use capnp::capability::Client;
 use capnp_rpc::{RpcSystem, rpc_twoparty_capnp::Side, twoparty};
 use capnp_wt::budget::PeerBudget;
 use capnp_wt::datagram::{
@@ -32,104 +30,12 @@ use capnp_wt::{
     default_reader_options, install_default_crypto_provider, spawn_client, spawn_client_on,
     spawn_server, spawn_server_on,
 };
+use common::{call_uppercase, uppercase_client};
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
 use wtransport::tls::Sha256Digest;
 use wtransport::{ClientConfig, Endpoint, Identity, ServerConfig};
 
-const ECHO_INTERFACE_ID: u64 = 0xCAFE_BABE_0000_0001;
-const METHOD_UPPERCASE: u16 = 0;
-
-/// Minimal schema-free Cap'n Proto capability whose method 0 uppercases a text
-/// parameter and returns it.
-struct UppercaseServer;
-
-#[derive(Clone)]
-struct UppercaseDispatch(Rc<UppercaseServer>);
-
-impl std::ops::Deref for UppercaseDispatch {
-    type Target = UppercaseServer;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Server for UppercaseDispatch {
-    fn dispatch_call(
-        self,
-        interface_id: u64,
-        method_id: u16,
-        params: Params<any_pointer::Owned>,
-        mut results: Results<any_pointer::Owned>,
-    ) -> DispatchCallResult {
-        if interface_id != ECHO_INTERFACE_ID || method_id != METHOD_UPPERCASE {
-            return DispatchCallResult::new(
-                Promise::err(capnp::Error::unimplemented("unknown method".into())),
-                false,
-            );
-        }
-        let input = match params
-            .get()
-            .and_then(|reader| reader.get_as::<capnp::text::Reader>())
-            .and_then(|text| text.to_str().map_err(capnp::Error::from))
-        {
-            Ok(s) => s.to_owned(),
-            Err(e) => return DispatchCallResult::new(Promise::err(e), false),
-        };
-        let upper = input.to_uppercase();
-        if let Err(e) = results.get().set_as::<capnp::text::Owned>(upper.as_str()) {
-            return DispatchCallResult::new(Promise::err(e), false);
-        }
-        DispatchCallResult::new(Promise::ok(()), false)
-    }
-
-    fn as_ptr(&self) -> usize {
-        Rc::as_ptr(&self.0) as usize
-    }
-}
-
-struct UppercaseClient {
-    client: Client,
-}
-
-impl FromClientHook for UppercaseClient {
-    fn new(hook: Box<dyn ClientHook>) -> Self {
-        Self {
-            client: Client::new(hook),
-        }
-    }
-
-    fn into_client_hook(self) -> Box<dyn ClientHook> {
-        self.client.hook
-    }
-
-    fn as_client_hook(&self) -> &dyn ClientHook {
-        &*self.client.hook
-    }
-}
-
-impl FromServer<UppercaseServer> for UppercaseClient {
-    type Dispatch = UppercaseDispatch;
-
-    fn from_server(s: Rc<UppercaseServer>) -> Self::Dispatch {
-        UppercaseDispatch(s)
-    }
-}
-
-fn uppercase_client() -> Client {
-    let typed: UppercaseClient = capnp_rpc::new_client(UppercaseServer);
-    typed.client
-}
-
-async fn call_uppercase(client: &Client, input: &str) -> Result<String, capnp::Error> {
-    let mut req = client
-        .hook
-        .new_call(ECHO_INTERFACE_ID, METHOD_UPPERCASE, None);
-    req.get().set_as::<capnp::text::Owned>(input)?;
-    let resp = req.send().promise.await?;
-    let text = resp.get()?.get_as::<capnp::text::Reader>()?;
-    Ok(text.to_str()?.to_owned())
-}
+mod common;
 
 fn bind_loopback_server() -> (
     Endpoint<wtransport::endpoint::endpoint_side::Server>,
@@ -359,4 +265,80 @@ async fn spawn_server_on_and_spawn_client_on_with_budget_and_answer_bounds() {
             assert_eq!(budget.charged(), 0);
         })
         .await;
+}
+
+/// Both ends of one live loopback WebTransport session, with the endpoints
+/// they ride on.
+struct SessionPair {
+    server: wtransport::Connection,
+    client: wtransport::Connection,
+    _endpoints: (
+        Endpoint<wtransport::endpoint::endpoint_side::Server>,
+        Endpoint<wtransport::endpoint::endpoint_side::Client>,
+    ),
+}
+
+async fn session_pair() -> SessionPair {
+    let (server_endpoint, port, cert_hash) = bind_loopback_server();
+    let accepting = async {
+        let incoming = server_endpoint.accept().await.expect("accept incoming");
+        let request = incoming.await.expect("session request");
+        request.accept().await.expect("accept session")
+    };
+    let ((client_endpoint, client), server) =
+        tokio::join!(dial_loopback_client(port, cert_hash), accepting);
+    SessionPair {
+        server,
+        client,
+        _endpoints: (server_endpoint, client_endpoint),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transport_trait_rpc_round_trip_over_wtransport() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let pair = Box::pin(session_pair()).await;
+            common::rpc_round_trip(pair.server, pair.client).await;
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transport_trait_uni_streams_over_wtransport() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let pair = Box::pin(session_pair()).await;
+            common::uni_stream_transfer_and_oversized_rejection(pair.server, pair.client).await;
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transport_trait_datagrams_over_wtransport() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let pair = Box::pin(session_pair()).await;
+            common::datagram_round_trip(pair.server, pair.client).await;
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transport_trait_peer_id_is_the_verified_certificate_chain() {
+    use capnp_wt::transport::Connection as _;
+
+    let pair = Box::pin(session_pair()).await;
+    let chain = pair
+        .client
+        .peer_id()
+        .expect("the server presents its certificate");
+    assert_eq!(chain.as_slice().len(), 1);
+    assert!(
+        pair.server.peer_id().is_none(),
+        "the loopback server asks no client certificate"
+    );
 }

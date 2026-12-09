@@ -1,4 +1,5 @@
-//! Two-party `capnp_rpc::VatNetwork` over a single WebTransport bidirectional stream.
+//! Two-party `capnp_rpc::VatNetwork` over a single bidirectional stream
+//! (WebTransport, iroh, or any `tokio::io` pair).
 //!
 //! Speaks `capnp-rpc`'s exact two-party wire protocol (interoperable with
 //! `capnp_rpc::twoparty::VatNetwork` used by browser `wasm32` clients) while
@@ -79,8 +80,9 @@ impl SendBounds {
     };
 }
 
-/// QUIC transport windows Quinn may fill for a connection with bytes
-/// `capnp-wt` cannot count directly, charged while those windows may be full.
+/// QUIC transport windows the QUIC stack (quinn under `wtransport`, noq under
+/// iroh) may fill for a connection with bytes `capnp-wt` cannot count
+/// directly, charged while those windows may be full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TransportWindows {
     /// The connection's send window, charged while its stream takes nothing.

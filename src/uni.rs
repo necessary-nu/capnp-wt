@@ -1,11 +1,11 @@
-//! Bounded WebTransport unidirectional stream framing for bulk transfers.
+//! Bounded unidirectional stream framing for bulk transfers.
 //!
 //! Bulk payloads (assets, fonts, attachments, binary snapshots) MUST NOT ride
 //! on the bidirectional Cap'n Proto RPC stream, where large blobs would cause
 //! head-of-line blocking and inflate RPC message traversal budgets. Instead,
 //! an RPC call exchanges metadata (`transfer_id`, `byte_len`, `content_digest`),
-//! and the raw bytes flow on a dedicated WebTransport unidirectional stream
-//! prefixed by [`UniStreamHeader`].
+//! and the raw bytes flow on a dedicated unidirectional stream (WebTransport
+//! or iroh) prefixed by [`UniStreamHeader`].
 //!
 //! # Wire format
 //!
@@ -38,8 +38,8 @@ pub const HEADER_BODY_LEN: usize = 8 + 8 + 32;
 /// Total wire length in bytes of an encoded [`UniStreamHeader`] (1-byte version + 48-byte body).
 pub const WIRE_HEADER_LEN: usize = 1 + HEADER_BODY_LEN;
 
-/// Fixed-size metadata header sent at the start of a WebTransport
-/// unidirectional bulk transfer stream.
+/// Fixed-size metadata header sent at the start of a unidirectional bulk
+/// transfer stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UniStreamHeader {
     /// Application-defined identifier correlating this stream with an RPC call.
@@ -385,44 +385,43 @@ where
     Ok(())
 }
 
-/// Send a framed bulk transfer over a native WebTransport unidirectional [`wtransport::SendStream`]
-/// and finish the stream cleanly.
+/// Send a framed bulk transfer over a native unidirectional stream (from
+/// either backend's [`open_uni`](crate::transport::Connection::open_uni)),
+/// finish it, and wait until the peer has received all of it.
 ///
 /// # Errors
 ///
-/// Returns an error if validation fails (`PayloadLengthMismatch`, `PayloadTooLarge`) or
-/// if writing/finishing the `wtransport` stream fails.
+/// Returns an error if validation fails (`PayloadLengthMismatch`, `PayloadTooLarge`),
+/// if writing fails, or if the stream does not finish cleanly (for example,
+/// because the peer stopped it after rejecting the header).
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn send_uni_stream(
-    mut send: wtransport::SendStream,
+pub async fn send_uni_stream<S: crate::transport::SendStream>(
+    mut send: S,
     header: &UniStreamHeader,
     payload: &[u8],
     max_bytes: u64,
 ) -> Result<(), UniStreamError> {
+    use tokio::io::AsyncWriteExt as _;
+
     header.validate_send(payload, max_bytes)?;
     let encoded = header.encode();
-    send.write_all(&encoded)
-        .await
-        .map_err(|e| UniStreamError::Io(std::io::Error::other(e)))?;
-    send.write_all(payload)
-        .await
-        .map_err(|e| UniStreamError::Io(std::io::Error::other(e)))?;
-    send.finish()
-        .await
-        .map_err(|e| UniStreamError::Io(std::io::Error::other(e)))?;
+    send.write_all(&encoded).await?;
+    send.write_all(payload).await?;
+    send.finish().await?;
     Ok(())
 }
 
-/// Receive a framed bulk transfer from a native WebTransport unidirectional
-/// [`wtransport::RecvStream`], enforcing `max_bytes`, exact payload length, and EOF.
+/// Receive a framed bulk transfer from a native unidirectional stream (from
+/// either backend's [`accept_uni`](crate::transport::Connection::accept_uni)),
+/// enforcing `max_bytes`, exact payload length, and EOF.
 ///
 /// # Errors
 ///
 /// Returns an error on malformed headers, unsupported versions, payloads exceeding
 /// `max_bytes`, premature EOF, trailing bytes, or underlying stream I/O failure.
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn recv_uni_stream(
-    mut recv: wtransport::RecvStream,
+pub async fn recv_uni_stream<R: crate::transport::RecvStream>(
+    mut recv: R,
     max_bytes: u64,
 ) -> Result<(UniStreamHeader, Vec<u8>), UniStreamError> {
     read_uni_stream(&mut recv, max_bytes).await

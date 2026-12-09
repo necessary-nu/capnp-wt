@@ -1,8 +1,9 @@
-//! Bounded WebTransport datagram framing for ephemeral high-frequency messages.
+//! Bounded datagram framing for ephemeral high-frequency messages.
 //!
-//! WebTransport datagrams are unreliable, unordered, and MTU-bounded — ideal
-//! for high-frequency ephemeral state such as 60 Hz presence/cursor updates
-//! that should never stall the reliable Cap'n Proto RPC stream.
+//! QUIC datagrams (WebTransport or iroh) are unreliable, unordered, and
+//! MTU-bounded — ideal for high-frequency ephemeral state such as 60 Hz
+//! presence/cursor updates that should never stall the reliable Cap'n Proto
+//! RPC stream.
 //!
 //! # Wire format
 //!
@@ -30,7 +31,7 @@ pub const MAX_DATAGRAM_PAYLOAD: usize = 1152;
 /// ([`DATAGRAM_HEADER_LEN`] + [`MAX_DATAGRAM_PAYLOAD`]).
 pub const MAX_DATAGRAM_FRAME_BYTES: usize = DATAGRAM_HEADER_LEN + MAX_DATAGRAM_PAYLOAD;
 
-/// A bounded, channel-tagged WebTransport datagram frame.
+/// A bounded, channel-tagged datagram frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatagramFrame {
     /// Application-defined channel identifier (for example, cursor presence vs. voice).
@@ -39,7 +40,7 @@ pub struct DatagramFrame {
     pub payload: Vec<u8>,
 }
 
-/// Errors produced while encoding, decoding, sending, or receiving WebTransport datagrams.
+/// Errors produced while encoding, decoding, sending, or receiving datagrams.
 #[derive(Debug, thiserror::Error)]
 pub enum DatagramError {
     /// Received datagram was zero bytes long.
@@ -72,8 +73,8 @@ pub enum DatagramError {
         /// Maximum permitted size.
         max: usize,
     },
-    /// Peer or local QUIC transport does not have WebTransport datagrams enabled.
-    #[error("WebTransport datagrams are not supported on this connection")]
+    /// Peer or local QUIC transport does not have datagrams enabled.
+    #[error("datagrams are not supported on this connection")]
     Unsupported,
     /// Underlying transport error while sending or receiving a datagram.
     #[error("datagram transport error: {0}")]
@@ -179,19 +180,19 @@ fn validate_payload_len(len: usize, limit: usize) -> Result<(), DatagramError> {
     Ok(())
 }
 
-/// Validate, encode, and send a [`DatagramFrame`] over a native WebTransport
-/// [`wtransport::Connection`], checking both [`MAX_DATAGRAM_PAYLOAD`] and the
-/// connection's live `max_datagram_size()`.
+/// Validate, encode, and send a [`DatagramFrame`] over a native connection
+/// (either backend), checking both [`MAX_DATAGRAM_PAYLOAD`] and the
+/// connection's live [`max_datagram_size`](crate::transport::Connection::max_datagram_size).
 ///
 /// # Errors
 ///
 /// Returns [`DatagramError::Unsupported`] if the connection does not support
 /// datagrams, [`DatagramError::EmptyPayload`] / [`DatagramError::Oversized`]
 /// if the frame violates size bounds, or [`DatagramError::Transport`] if the
-/// underlying `wtransport` send fails.
+/// underlying send fails.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn send_datagram_checked(
-    connection: &wtransport::Connection,
+pub fn send_datagram_checked<C: crate::transport::Connection>(
+    connection: &C,
     frame: &DatagramFrame,
 ) -> Result<(), DatagramError> {
     let conn_max = connection
@@ -206,27 +207,27 @@ pub fn send_datagram_checked(
     let max_payload = (conn_max - DATAGRAM_HEADER_LEN).min(MAX_DATAGRAM_PAYLOAD);
     let encoded = frame.encode(max_payload)?;
     connection
-        .send_datagram(encoded)
+        .send_datagram(encoded.into())
         .map_err(|e| DatagramError::Transport(e.to_string()))
 }
 
-/// Receive and validate the next datagram from a native WebTransport
-/// [`wtransport::Connection`].
+/// Receive and validate the next datagram from a native connection (either
+/// backend).
 ///
 /// # Errors
 ///
 /// Returns [`DatagramError::Transport`] if receiving fails or any validation
 /// error from [`parse_datagram_checked`].
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn recv_datagram_checked(
-    connection: &wtransport::Connection,
+pub async fn recv_datagram_checked<C: crate::transport::Connection>(
+    connection: &C,
     max_payload: usize,
 ) -> Result<DatagramFrame, DatagramError> {
     let dgram = connection
-        .receive_datagram()
+        .recv_datagram()
         .await
         .map_err(|e| DatagramError::Transport(e.to_string()))?;
-    parse_datagram_checked(dgram.payload().as_ref(), max_payload)
+    parse_datagram_checked(&dgram, max_payload)
 }
 
 #[cfg(test)]

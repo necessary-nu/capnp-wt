@@ -8,10 +8,10 @@
 //! whole life: its capability table, its `Rc`s, and its tasks never move.
 //!
 //! The accept loop and the QUIC/TLS handshake run elsewhere, on the shared
-//! multi-thread runtime that drives Quinn. Only an established connection
-//! crosses to a serving thread, as a `Send` value, through
-//! [`ServingThreads::hand_off`], which picks the thread serving the fewest
-//! connections at that moment.
+//! multi-thread runtime that drives the QUIC endpoint. Only an established
+//! connection (of either backend, see [`crate::transport`]) crosses to a
+//! serving thread, as a `Send` value, through [`ServingThreads::hand_off`],
+//! which picks the thread serving the fewest connections at that moment.
 
 use std::future::{Future, IntoFuture};
 use std::io;
@@ -35,8 +35,8 @@ pub fn default_thread_count() -> NonZeroUsize {
     std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN)
 }
 
-/// Begin `incoming`'s handshake on the calling task and return the rest of it
-/// to run anywhere.
+/// Begin a WebTransport `incoming` session's handshake on the calling task
+/// and return the rest of it to run anywhere.
 ///
 /// Quinn answers a client's first flight, the TLS signature included, inside
 /// the first poll of the incoming session and holding its endpoint's lock.
@@ -44,6 +44,10 @@ pub fn default_thread_count() -> NonZeroUsize {
 /// rest to a task of its own, takes that lock for one handshake at a time,
 /// where tasks on every worker would contend for it, and with the endpoint's
 /// driver, while each one signs.
+///
+/// An iroh accept loop needs no such help: `iroh::endpoint::Incoming::accept`
+/// does that first step synchronously, so the loop calls it itself and awaits
+/// the `Accepting` it returns on a task of its own.
 pub async fn begin_handshake(
     incoming: IncomingSession,
 ) -> impl Future<Output = Result<SessionRequest, ConnectionError>> + Send + 'static {

@@ -2,9 +2,13 @@
 #
 # Enforces:
 # - single TLS crypto provider: aws-lc-rs only (ring banned)
-# - permissive licenses only (no copyleft)
+# - permissive licenses only (no copyleft), plus the narrow exceptions below
 # - no sqlx* crates
 # - only crates.io and the pinned necessary-nu/wtransport git fork
+
+[graph]
+# Vet the dependencies of every feature (`iroh` included), not just defaults.
+all-features = true
 
 [advisories]
 version = 2
@@ -25,6 +29,18 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "CC0-1.0",
+]
+exceptions = [
+    # Mozilla's CA bundle as data, used by iroh's relay and DNS-over-HTTPS
+    # clients (feature `iroh`).
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # iroh-relay's browser-only WebSocket stack (`cfg(all(target_family =
+    # "wasm", target_os = "unknown"))`), which this crate never compiles: its
+    # iroh dependency is native-only.
+    { allow = ["Unlicense"], crate = "ws_stream_wasm" },
+    { allow = ["Unlicense"], crate = "async_io_stream" },
+    { allow = ["Unlicense"], crate = "pharos" },
 ]
 
 [bans]
@@ -54,6 +70,13 @@ features = [
     { crate = "quinn", deny = ["ring", "rustls", "rustls-ring"] },
     { crate = "quinn-proto", deny = ["ring", "rustls", "rustls-ring"] },
     { crate = "rcgen", deny = ["ring"] },
+    # Feature `iroh`: iroh's own ring switches, and the relay server (ring).
+    { crate = "iroh", deny = ["tls-ring", "test-utils"] },
+    { crate = "iroh-relay", deny = ["tls-ring", "server"] },
+    { crate = "iroh-dns", deny = ["tls-ring"] },
+    { crate = "n0-dns-resolver", deny = ["tls-ring"] },
+    { crate = "noq", deny = ["ring", "rustls-ring"] },
+    { crate = "noq-proto", deny = ["ring", "rustls-ring"] },
 ]
 
 [sources]

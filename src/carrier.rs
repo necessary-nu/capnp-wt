@@ -1,7 +1,9 @@
-//! WebTransport carrier contract.
+//! Carrier contract.
 //!
-//! `capnp-wt` runs Cap'n Proto RPC exclusively over WebTransport (HTTP/3 + QUIC).
-//! Legacy TCP, WebSocket, HTTP/1.1, and HTTP/2 carriers are explicitly rejected.
+//! `capnp-wt` runs Cap'n Proto RPC exclusively over QUIC: WebTransport
+//! (HTTP/3 + QUIC) everywhere, and iroh (QUIC addressed by Ed25519 public
+//! key) between native peers. Legacy TCP, WebSocket, HTTP/1.1, and HTTP/2
+//! carriers are explicitly rejected.
 
 /// Carrier identifiers explicitly forbidden for the Cap'n Proto RPC surface.
 pub const REJECTED_CARRIERS: &[&str] = &[
@@ -16,12 +18,14 @@ pub const REJECTED_CARRIERS: &[&str] = &[
 ];
 
 /// Acceptable transport carriers for the Cap'n Proto RPC message stream.
-///
-/// This enum is intentionally closed with a single variant: [`SupportedCarrier::WebTransport`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SupportedCarrier {
-    /// WebTransport over HTTP/3 + QUIC. The only supported carrier.
+    /// WebTransport over HTTP/3 + QUIC, on native hosts and in browsers.
     WebTransport,
+    /// iroh: QUIC addressed by Ed25519 public key, with relays. Native hosts
+    /// only, behind the `iroh` feature.
+    Iroh,
 }
 
 impl SupportedCarrier {
@@ -54,9 +58,10 @@ mod tests {
     }
 
     #[test]
-    fn webtransport_is_not_rejected() {
+    fn webtransport_and_iroh_are_not_rejected() {
         assert!(!SupportedCarrier::is_rejected("webtransport"));
         assert!(!SupportedCarrier::is_rejected("WebTransport"));
         assert!(!SupportedCarrier::is_rejected("wt"));
+        assert!(!SupportedCarrier::is_rejected("iroh"));
     }
 }
