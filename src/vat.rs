@@ -80,7 +80,7 @@ impl SendBounds {
     };
 }
 
-/// QUIC transport windows the QUIC stack (quinn under `wtransport`, noq under
+/// QUIC transport windows noq (the QUIC stack under both `wtransport` and
 /// iroh) may fill for a connection with bytes `capnp-wt` cannot count
 /// directly, charged while those windows may be full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

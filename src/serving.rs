@@ -38,12 +38,16 @@ pub fn default_thread_count() -> NonZeroUsize {
 /// Begin a WebTransport `incoming` session's handshake on the calling task
 /// and return the rest of it to run anywhere.
 ///
-/// Quinn answers a client's first flight, the TLS signature included, inside
-/// the first poll of the incoming session and holding its endpoint's lock.
-/// An accept loop that polls each session once itself, before handing the
-/// rest to a task of its own, takes that lock for one handshake at a time,
-/// where tasks on every worker would contend for it, and with the endpoint's
-/// driver, while each one signs.
+/// noq answers a client's first flight, the TLS signature included, inside
+/// the first poll of the incoming session and holding its endpoint's lock,
+/// once the whole flight has arrived: a `ClientHello` with an `X25519MLKEM768`
+/// key share spans two Initial packets, and the second, sent with the first,
+/// is buffered for the session until it is polled. An accept loop that polls
+/// each session once itself, before handing the rest to a task of its own,
+/// takes that lock for one handshake at a time, where tasks on every worker
+/// would contend for it, and with the endpoint's driver, while each one
+/// signs. A second Initial that arrives only after the first poll is
+/// answered by the connection's own driver instead.
 ///
 /// An iroh accept loop needs no such help: `iroh::endpoint::Incoming::accept`
 /// does that first step synchronously, so the loop calls it itself and awaits

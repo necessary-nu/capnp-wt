@@ -4,7 +4,7 @@ Cross-platform (native + `wasm32`) Cap'n Proto RPC, bounded unidirectional bulk 
 
 ## Features
 
-- **Single TLS crypto provider (`aws-lc-rs`)**: `ring` is banned in [`deny.toml`](deny.toml); native QUIC/TLS runs exclusively on `rustls` + `aws-lc-rs` with post-quantum hybrid key exchange preferred (`prefer-post-quantum`, `X25519MLKEM768` first), on both native backends.
+- **Single TLS crypto provider (`aws-lc-rs`) and QUIC stack (`noq`)**: `ring` and `quinn` are banned in [`deny.toml`](deny.toml); both native backends run on `noq` with TLS exclusively on `rustls` + `aws-lc-rs`, post-quantum hybrid key exchange preferred (`prefer-post-quantum`, `X25519MLKEM768` first).
 - **Target-independent framing & limits** (compiled on both native and `wasm32-unknown-unknown`):
   - Shared Cap'n Proto reader limits: `TRAVERSAL_LIMIT_WORDS` (8 MiB), `NESTING_LIMIT` (64), `default_reader_options()`.
   - Carrier contract: `SupportedCarrier::{WebTransport, Iroh}` and `REJECTED_CARRIERS`.

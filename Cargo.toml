@@ -22,7 +22,9 @@ capnp-futures = "0.25"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "io-util", "macros"] }
 tokio-util = { version = "0.7", features = ["io", "compat"] }
-wtransport = { git = "https://github.com/necessary-nu/wtransport", rev = "a0e1a9a050032b3dcf4c9d0058188267e94c4473", default-features = false, features = ["quinn", "aws-lc-rs", "self-signed"] }
+# Branch `noq`: wtransport on noq, the QUIC stack iroh is built on, so both
+# backends link one QUIC implementation.
+wtransport = { git = "https://github.com/necessary-nu/wtransport", rev = "019e6e24d542565c0d808ce216d81d8f97e55476", default-features = false, features = ["noq", "self-signed"] }
 iroh = { version = "1.6", default-features = false, features = ["tls-aws-lc-rs"], optional = true }
 # iroh's QUIC stack, named only to read the negotiated key exchange group out
 # of its handshake data; must stay the version iroh uses.

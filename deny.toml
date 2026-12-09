@@ -2,6 +2,7 @@
 #
 # Enforces:
 # - single TLS crypto provider: aws-lc-rs only (ring banned)
+# - single QUIC stack: noq, shared by wtransport and iroh (quinn banned)
 # - permissive licenses only (no copyleft), plus the narrow exceptions below
 # - no sqlx* crates
 # - only crates.io and the pinned necessary-nu/wtransport git fork
@@ -48,12 +49,13 @@ multiple-versions = "allow"
 wildcards = "allow"
 
 deny = [
-    # Single TLS crypto provider: aws-lc-rs only.
-    # The one allowed metadata edge is quinn-proto's target-gated dependency on
-    # ring for wasm32-unknown-unknown (`cfg(all(target_family = "wasm",
-    # target_os = "unknown"))`), which this crate never compiles (wtransport is
-    # native-only). Optional ring features on all TLS/QUIC crates are denied below.
-    { crate = "ring", wrappers = ["quinn-proto"], reason = "crypto provider: capnp-wt uses aws-lc-rs only" },
+    # Single TLS crypto provider: aws-lc-rs only. Optional ring features on
+    # all TLS/QUIC crates are denied below.
+    { crate = "ring", reason = "crypto provider: capnp-wt uses aws-lc-rs only" },
+    # Single QUIC stack: wtransport and iroh both run on noq.
+    { crate = "quinn", reason = "QUIC stack: wtransport and iroh share noq" },
+    { crate = "quinn-proto", reason = "QUIC stack: wtransport and iroh share noq" },
+    { crate = "quinn-udp", reason = "QUIC stack: wtransport and iroh share noq" },
     # Disallow sqlx crates from entering the transport layer.
     { crate = "sqlx", reason = "database layer forbidden in transport crate" },
     { crate = "sqlx-core", reason = "database layer forbidden in transport crate" },
@@ -66,17 +68,14 @@ deny = [
 features = [
     { crate = "rustls", deny = ["ring"] },
     { crate = "rustls-webpki", deny = ["ring"] },
-    { crate = "wtransport", deny = ["ring"] },
-    { crate = "quinn", deny = ["ring", "rustls", "rustls-ring"] },
-    { crate = "quinn-proto", deny = ["ring", "rustls", "rustls-ring"] },
     { crate = "rcgen", deny = ["ring"] },
+    { crate = "noq", deny = ["ring", "rustls-ring"] },
+    { crate = "noq-proto", deny = ["ring", "rustls-ring"] },
     # Feature `iroh`: iroh's own ring switches, and the relay server (ring).
     { crate = "iroh", deny = ["tls-ring", "test-utils"] },
     { crate = "iroh-relay", deny = ["tls-ring", "server"] },
     { crate = "iroh-dns", deny = ["tls-ring"] },
     { crate = "n0-dns-resolver", deny = ["tls-ring"] },
-    { crate = "noq", deny = ["ring", "rustls-ring"] },
-    { crate = "noq-proto", deny = ["ring", "rustls-ring"] },
 ]
 
 [sources]
